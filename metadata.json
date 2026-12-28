@@ -1,0 +1,6 @@
+{
+  "name": "Vardiya Özeti",
+  "description": "WhatsApp dışa aktarılan sohbetleri Gemini Helium (XHIGH) ile analiz eden, iş/vardiya takibi, iptal tarihleri, Wrapped hikâye kartları ve takvim ısı haritası sunan uygulama.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

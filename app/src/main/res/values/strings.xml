@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">Vardiya Özeti</string>
+    <string name="hero_banner_desc">Aurora vardiya analiz arka planı</string>
+    <string name="import_title">Vardiya Özeti</string>
+    <string name="import_subtitle">WhatsApp sohbetini derinlemesine analiz et, iptal günlerini ve hikâyeni çıkar.</string>
+    <string name="step_chat_title">Sohbet Ekle</string>
+    <string name="step_people_title">Kişi Seçimi &amp; Aralık</string>
+    <string name="step_api_title">API &amp; Model Ayarları</string>
+    <string name="whatsapp_export_guide">Sohbet &gt; Üç Nokta &gt; Diğer &gt; Sohbeti Dışa Aktar &gt; Medyasız</string>
+    <string name="pick_file_button">WhatsApp Dosyası Seç (.txt / .zip)</string>
+    <string name="who_am_i">Ben kimim?</string>
+    <string name="who_is_employer">İşveren / İş yazan kişi kim?</string>
+    <string name="date_range_all">Tüm sohbet</string>
+    <string name="date_range_custom">Tarih aralığı</string>
+    <string name="api_key_label">Google AI Studio API Anahtarı</string>
+    <string name="remember_key_label">Cihazda şifreli hatırla</string>
+    <string name="delete_key_button">Anahtarı Sil</string>
+    <string name="model_label">Gemini Model</string>
+    <string name="thinking_level_label">Düşünme Seviyesi</string>
+    <string name="start_analysis_button">Derin Analizi Başlat</string>
+    <string name="cancel_analysis_button">Analizi İptal Et</string>
+    <string name="retry_button">Yeniden Dene</string>
+    <string name="view_raw_response">Ham Yanıtı Gör</string>
+    <string name="saved_reports_title">Geçmiş Raporlar</string>
+    <string name="tab_story">Hikâye</string>
+    <string name="tab_calendar">Takvim</string>
+    <string name="tab_charts">Grafikler</string>
+    <string name="tab_log">Kayıtlar</string>
+    <string name="share_csv_button">CSV Paylaş</string>
+    <string name="share_summary_card">Özet Kartını Paylaş</string>
+    <string name="new_analysis_button">Yeni Analiz</string>
+</resources>
