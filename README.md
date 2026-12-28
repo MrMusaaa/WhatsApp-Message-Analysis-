@@ -10,7 +10,7 @@ WhatsApp'tan dışa aktarılan (`.txt` veya `.zip`) sohbetleri **Gemini Helium (
 | :--- | :--- | :--- | :--- | :--- |
 | **[vardiya-ozeti-v1.0-debug.apk](./releases/vardiya-ozeti-v1.0-debug.apk)** | `1.0` (debug) | `com.aistudio.vardiyaozeti.kxmrqt` | Android 7.0 (API 24) / API 37 | ~21 MB |
 
-- **SHA-256:** `593121207a8a46e19a4e0a3ed51063ab0b40e06d2386d87a15c5a7f3bdb8d251`
+- **SHA-256:** `4c9e58e12c7600a66d3369e449829f872ce29056c87a01b5245b1591dd56058f`
 
 > **Not:** APK dosyası doğrudan bu depo içinde [`releases/vardiya-ozeti-v1.0-debug.apk`](./releases/vardiya-ozeti-v1.0-debug.apk) konumundadır. GitHub'a aktardığınızda bağlantı tek tıkla indirme bağlantısı olarak çalışır; ayrıca AI Studio üzerinden **APK/AAB** oluşturma menüsünü de kullanabilirsiniz.
 

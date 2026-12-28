@@ -16,12 +16,16 @@ object CsvExporter {
             listOf(
                 "Vardiya Tarihi",
                 "Gün",
+                "Otel Adı",
                 "Başlangıç",
                 "Bitiş",
                 "Süre (Saat)",
                 "Yazıldığı Tarih",
                 "Durum",
                 "İptal/Cevap Tarihi",
+                "İptal Limiti (14:00)",
+                "Kural Durumu",
+                "Prim Kapsamında mı",
                 "Kaç Saat Önce",
                 "İptal Nedeni Kategorisi",
                 "Güven",
@@ -38,16 +42,23 @@ object CsvExporter {
                 val noticeText = shift.hoursNoticeBeforeShift?.let {
                     String.format(Locale.US, "%.1f", it)
                 } ?: ""
+                val deadline = shift.cancelDeadline.ifBlank {
+                    DateHelper.computeCancelDeadline(shift.shiftDate)
+                }
                 sb.appendLine(
                     listOf(
                         shift.shiftDate,
                         shift.weekday.ifBlank { DateHelper.parseIso(shift.shiftDate)?.weekdayFull() ?: "" },
+                        shift.hotelName.ifBlank { "Belirtilmemiş" },
                         shift.startTime,
                         shift.endTime,
                         String.format(Locale.US, "%.1f", shift.hours),
                         shift.assignedAt,
                         shift.statusEnum.labelTr,
                         shift.actionAt,
+                        deadline,
+                        shift.cancelRuleStatusEnum.labelTr,
+                        if (shift.isBonusEligible) "Evet" else "Hayır",
                         noticeText,
                         shift.cancelReasonCategory,
                         shift.confidenceEnum.labelTr,

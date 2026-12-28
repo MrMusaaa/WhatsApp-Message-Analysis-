@@ -22,10 +22,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -73,13 +72,15 @@ private enum class LogFilter(val label: String, val matchStatus: ShiftStatus?) {
 @Composable
 fun ShiftLogScreen(
     report: AnalysisReport,
-    onOverrideStatus: (ShiftItem, ShiftStatus) -> Unit,
+    onUpdateShiftDetails: (ShiftItem, ShiftStatus, String, String, String) -> Unit,
+    onOpenBonusList: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(LogFilter.ALL) }
+    var editingShift by remember { mutableStateOf<ShiftItem?>(null) }
 
     val filteredShifts = remember(report.shifts, searchQuery, selectedFilter) {
         val q = searchQuery.trim().lowercase(Locale.forLanguageTag("tr"))
@@ -89,6 +90,7 @@ fun ShiftLogScreen(
                 val matchesQuery = q.isEmpty() ||
                     shift.shiftDate.lowercase(Locale.US).contains(q) ||
                     shift.weekday.lowercase(Locale.forLanguageTag("tr")).contains(q) ||
+                    shift.hotelName.lowercase(Locale.forLanguageTag("tr")).contains(q) ||
                     shift.employerQuote.lowercase(Locale.forLanguageTag("tr")).contains(q) ||
                     shift.myReplyQuote.lowercase(Locale.forLanguageTag("tr")).contains(q) ||
                     shift.reason.lowercase(Locale.forLanguageTag("tr")).contains(q) ||
@@ -121,27 +123,46 @@ fun ShiftLogScreen(
                     )
                 }
 
-                OutlinedButton(
-                    onClick = {
-                        val res = CsvExporter.shareCsv(context, report)
-                        if (res.isFailure) {
-                            onShowMessage("CSV oluşturulamadı: ${res.exceptionOrNull()?.localizedMessage}")
-                        }
-                    },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("export_csv_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, AuroraEmerald.copy(alpha = 0.6f)),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.FileDownload,
-                        contentDescription = null,
-                        tint = AuroraEmerald,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.share_csv_button), color = AuroraEmerald)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onOpenBonusList,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("open_bonus_list_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.6f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FactCheck,
+                            contentDescription = null,
+                            tint = Color(0xFFC4B5FD),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Liste", color = Color(0xFFEDE9FE))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val res = CsvExporter.shareCsv(context, report)
+                            if (res.isFailure) {
+                                onShowMessage("CSV oluşturulamadı: ${res.exceptionOrNull()?.localizedMessage}")
+                            }
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("export_csv_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, AuroraEmerald.copy(alpha = 0.6f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FileDownload,
+                            contentDescription = null,
+                            tint = AuroraEmerald,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("CSV", color = AuroraEmerald)
+                    }
                 }
             }
 
@@ -149,7 +170,7 @@ fun ShiftLogScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Tarih, gün, mesaj veya neden ara...") },
+                placeholder = { Text("Tarih, otel, gün, mesaj veya neden ara...") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextMuted) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -224,13 +245,25 @@ fun ShiftLogScreen(
                             shift = shift,
                             employerName = report.employerName,
                             myName = report.myName,
-                            onOverrideStatus = { st -> onOverrideStatus(shift, st) },
+                            onEditClick = { editingShift = shift },
                         )
                     }
                     item { Spacer(modifier = Modifier.height(16.dp)) }
                 }
             }
         }
+    }
+
+    val toEdit = editingShift
+    if (toEdit != null) {
+        ShiftEditDialog(
+            shift = toEdit,
+            onDismiss = { editingShift = null },
+            onSave = { newStatus, hotel, start, end ->
+                onUpdateShiftDetails(toEdit, newStatus, hotel, start, end)
+                editingShift = null
+            },
+        )
     }
 }
 
@@ -240,9 +273,8 @@ private fun ShiftLogCard(
     shift: ShiftItem,
     employerName: String,
     myName: String,
-    onOverrideStatus: (ShiftStatus) -> Unit,
+    onEditClick: () -> Unit,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
     val statusColor = shift.statusEnum.accentColor()
 
     GlassCard(
@@ -274,31 +306,16 @@ private fun ShiftLogCard(
                     )
                 }
 
-                // Quick manual status edit button (min 48dp target)
+                // Edit button opening hotel/time/status dialog (min 48dp target)
                 IconButton(
-                    onClick = { menuExpanded = true },
+                    onClick = onEditClick,
                     modifier = Modifier.testTag("edit_shift_${shift.shiftDate}"),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Edit,
-                        contentDescription = "Durumu düzenle",
+                        contentDescription = "Vardiyayı düzenle",
                         tint = TextSecondary,
                     )
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        containerColor = ObsidianSurfaceHigh,
-                    ) {
-                        ShiftStatus.entries.forEach { st ->
-                            DropdownMenuItem(
-                                text = { Text(st.labelTr, color = st.accentColor()) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onOverrideStatus(st)
-                                },
-                            )
-                        }
-                    }
                 }
             }
 
@@ -307,6 +324,10 @@ private fun ShiftLogCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 StatusPill(shift.statusEnum)
+                HotelTag(shift.hotelName)
+                if (shift.hasPenaltyRiskBadge) {
+                    PenaltyRiskBadge(shift.cancelRuleStatusEnum)
+                }
                 ConfidenceBadge(shift.confidenceEnum)
                 if (shift.manualOverride) {
                     Surface(

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -77,6 +79,7 @@ import com.example.ui.theme.TextSecondary
 fun CalendarHeatmapScreen(
     report: AnalysisReport,
     onOverrideStatus: (ShiftItem, ShiftStatus) -> Unit,
+    onUpdateShiftDetails: (ShiftItem, ShiftStatus, String, String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shiftsByDate = remember(report.shifts) {
@@ -96,8 +99,8 @@ fun CalendarHeatmapScreen(
         mutableIntStateOf(monthsAvailable.lastIndex.coerceAtLeast(0))
     }
     var selectedDateIso by remember { mutableStateOf<String?>(null) }
+    var editingShift by remember { mutableStateOf<ShiftItem?>(null) }
 
-    val selectedYear = monthsAvailable.getOrElse(currentMonthIdx) { 2026 to 12 }.first
     val yearsAvailable = remember(monthsAvailable) {
         monthsAvailable.map { it.first }.distinct().sorted()
     }
@@ -439,10 +442,25 @@ fun CalendarHeatmapScreen(
                                 ConfidenceBadge(shift.confidenceEnum)
                             }
 
-                            StatusPill(shift.statusEnum)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                StatusPill(shift.statusEnum)
+                                HotelTag(shift.hotelName)
+                                if (shift.hasPenaltyRiskBadge) {
+                                    PenaltyRiskBadge(shift.cancelRuleStatusEnum)
+                                }
+                            }
 
+                            val deadlineText = shift.cancelDeadline.ifBlank {
+                                DateHelper.computeCancelDeadline(shift.shiftDate)
+                            }
                             if (shift.assignedAt.isNotBlank()) {
                                 DetailLine("Yazıldığı Tarih", DateHelper.formatDateTimeDisplay(shift.assignedAt))
+                            }
+                            if (deadlineText.isNotBlank() && shift.statusEnum == ShiftStatus.CANCELED_BY_ME) {
+                                DetailLine("İptal Limiti (1 Gün Önce 14:00)", DateHelper.formatDateTimeDisplay(deadlineText))
                             }
                             if (shift.actionAt.isNotBlank()) {
                                 DetailLine(
@@ -462,6 +480,20 @@ fun CalendarHeatmapScreen(
                             }
                             if (shift.cancelReasonCategory.isNotBlank() && shift.cancelReasonCategory != "Yok") {
                                 DetailLine("Kategori", shift.cancelReasonCategory)
+                            }
+
+                            OutlinedButton(
+                                onClick = { editingShift = shift },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("calendar_edit_hotel_time_${shift.shiftDate}"),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, GlassBorder),
+                            ) {
+                                Icon(Icons.Default.Edit, null, Modifier.size(16.dp), tint = AuroraEmerald)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Otel / Saat Düzenle", color = TextPrimary)
                             }
 
                             // Manual Status Override
@@ -506,6 +538,18 @@ fun CalendarHeatmapScreen(
                 Spacer(modifier = Modifier.height(20.dp))
             }
         }
+    }
+
+    val toEdit = editingShift
+    if (toEdit != null) {
+        ShiftEditDialog(
+            shift = toEdit,
+            onDismiss = { editingShift = null },
+            onSave = { newStatus, hotel, start, end ->
+                onUpdateShiftDetails(toEdit, newStatus, hotel, start, end)
+                editingShift = null
+            },
+        )
     }
 }
 

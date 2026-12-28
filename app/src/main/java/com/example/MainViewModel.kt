@@ -363,11 +363,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 is GeminiAnalyzer.Result.Success -> {
                     val payload = result.payload
+                    val cutoff = payload.bonusSummary.cutoffDate.takeIf { DateHelper.parseIso(it) != null } ?: "2026-09-23"
+                    val dailyBonus = payload.bonusSummary.dailyBonusTl.takeIf { it > 0 } ?: 150
+                    val penaltyTl = payload.bonusSummary.penaltyPerNoShowTl.takeIf { it > 0 } ?: 600
                     val normalizedShifts = payload.shifts.map { s ->
-                        val resolvedWeekday = s.weekday.ifBlank {
-                            DateHelper.parseIso(s.shiftDate)?.weekdayFull().orEmpty()
-                        }
-                        s.copy(weekday = resolvedWeekday)
+                        DateHelper.normalizeShiftRuleFields(s, cutoff)
                     }.sortedWith(compareBy({ it.shiftDate }, { it.startTime }))
 
                     val report = AnalysisReport(
@@ -385,6 +385,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         milestones = payload.milestones,
                         badges = payload.badges,
                         shifts = normalizedShifts,
+                        bonusSummary = DateHelper.recomputeBonusSummary(
+                            shifts = normalizedShifts,
+                            cutoffDate = cutoff,
+                            dailyBonusTl = dailyBonus,
+                            penaltyPerNoShowTl = penaltyTl,
+                        ),
                     )
                     repository.saveReport(report)
                     val list = repository.listReports()
@@ -456,15 +462,93 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun overrideShiftStatus(shiftIndex: Int, newStatus: ShiftStatus) {
         val current = _uiState.value.activeReport ?: return
         if (shiftIndex !in current.shifts.indices) return
+        val old = current.shifts[shiftIndex]
+        updateShiftAtIndex(
+            shiftIndex = shiftIndex,
+            newStatus = newStatus,
+            newHotelName = old.hotelName,
+            newStartTime = old.startTime,
+            newEndTime = old.endTime,
+        )
+    }
+
+    fun overrideShiftByItem(target: ShiftItem, newStatus: ShiftStatus) {
+        val current = _uiState.value.activeReport ?: return
+        val idx = current.shifts.indexOfFirst {
+            it.shiftDate == target.shiftDate &&
+                it.startTime == target.startTime &&
+                it.employerQuote == target.employerQuote &&
+                it.hotelName == target.hotelName
+        }
+        if (idx >= 0) {
+            overrideShiftStatus(idx, newStatus)
+        }
+    }
+
+    fun updateShiftDetails(
+        target: ShiftItem,
+        newStatus: ShiftStatus,
+        newHotelName: String,
+        newStartTime: String,
+        newEndTime: String,
+    ) {
+        val current = _uiState.value.activeReport ?: return
+        val idx = current.shifts.indexOfFirst {
+            it.shiftDate == target.shiftDate &&
+                it.startTime == target.startTime &&
+                it.employerQuote == target.employerQuote &&
+                it.hotelName == target.hotelName
+        }
+        if (idx >= 0) {
+            updateShiftAtIndex(
+                shiftIndex = idx,
+                newStatus = newStatus,
+                newHotelName = newHotelName,
+                newStartTime = newStartTime,
+                newEndTime = newEndTime,
+            )
+        }
+    }
+
+    private fun updateShiftAtIndex(
+        shiftIndex: Int,
+        newStatus: ShiftStatus,
+        newHotelName: String,
+        newStartTime: String,
+        newEndTime: String,
+    ) {
+        val current = _uiState.value.activeReport ?: return
+        if (shiftIndex !in current.shifts.indices) return
+
+        val cutoff = current.bonusSummary.cutoffDate.ifBlank { "2026-09-23" }
+        val dailyBonus = current.bonusSummary.dailyBonusTl.takeIf { it > 0 } ?: 150
+        val penaltyTl = current.bonusSummary.penaltyPerNoShowTl.takeIf { it > 0 } ?: 600
 
         val updatedShifts = current.shifts.toMutableList()
         val old = updatedShifts[shiftIndex]
-        updatedShifts[shiftIndex] = old.copy(
-            status = newStatus.name,
-            manualOverride = true,
+        val cleanStart = newStartTime.trim()
+        val cleanEnd = newEndTime.trim()
+        val computedHours = DateHelper.calculateHoursBetween(cleanStart, cleanEnd) ?: old.hours
+        val updatedItem = DateHelper.normalizeShiftRuleFields(
+            old.copy(
+                status = newStatus.name,
+                hotelName = newHotelName.trim().ifBlank { "Belirtilmemiş" },
+                startTime = cleanStart,
+                endTime = cleanEnd,
+                hours = computedHours,
+                manualOverride = true,
+            ),
+            cutoffDate = cutoff,
         )
+        updatedShifts[shiftIndex] = updatedItem
+
         val updatedSummary = DateHelper.recomputeSummary(updatedShifts, current.summary.aiComment)
-        val updatedReport = current.copy(shifts = updatedShifts, summary = updatedSummary)
+        val updatedBonus = DateHelper.recomputeBonusSummary(updatedShifts, cutoff, dailyBonus, penaltyTl)
+        val updatedReport = current.copy(
+            shifts = updatedShifts,
+            summary = updatedSummary,
+            bonusSummary = updatedBonus,
+        )
 
         _uiState.update { it.copy(activeReport = updatedReport) }
         viewModelScope.launch {
@@ -473,21 +557,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     savedReports = list,
-                    snackbarMessage = "${DateHelper.formatIsoToTrDate(old.shiftDate)} → ${newStatus.shortTr} olarak güncellendi.",
+                    snackbarMessage = "${DateHelper.formatIsoToTrDate(old.shiftDate)} güncellendi.",
                 )
             }
-        }
-    }
-
-    fun overrideShiftByItem(target: ShiftItem, newStatus: ShiftStatus) {
-        val current = _uiState.value.activeReport ?: return
-        val idx = current.shifts.indexOfFirst {
-            it.shiftDate == target.shiftDate &&
-                it.startTime == target.startTime &&
-                it.employerQuote == target.employerQuote
-        }
-        if (idx >= 0) {
-            overrideShiftStatus(idx, newStatus)
         }
     }
 }

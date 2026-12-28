@@ -292,6 +292,27 @@ TEMEL KURALLAR:
 8. summary.ai_comment alanında sevgili/Wrapped analiz uygulamaları tarzında hafif esprili, samimi ve veriye dayalı 2-3 cümlelik Türkçe özet yorum yaz.
 9. badges listesinde 4-6 adet yaratıcı Green Flag / Red Flag / Info rozeti üret ("Sadakat Skoru", "Pazar Kaçağı", "Son Dakika İptalcisi", "Hızlı Yanıtlayan" vb.).
 10. Türkçe ay ve gün adları kullan. Tüm sayısal özetleri shifts listesiyle birebir tutarlı hesapla.
+11. Otel Adı Eşleştirme (hotel_name):
+    - İşveren otel adını bazen aynı satırda ("24 Eylül X Otel 09-18"), bazen bir önceki mesajda veya başlıkta ("X Otel haftalık liste:" altında günler) yazar.
+    - Her iş gününün otel adını bağlamdan doğru yakala ve hotel_name alanına yaz. Bulunamazsa "Belirtilmemiş" yaz.
+    - Aynı otel için küçük yazım farklarını (ör. "Divan", "Divan Otel", "divan oteli") tek tutarlı isimde birleştir.
+12. 23 Eylül ve Sonrası Prim Takibi (bonus_summary):
+    - Şirket duyurusuna göre 23 Eylül itibarıyla çalışılan her gün için 150₺ prim birikir (daily_bonus_tl = 150).
+    - Duyuru metni sohbette geçiyorsa tarihini ayrıca kontrol et; varsayılan başlangıç tarihini "2026-09-23" kabul et (cutoff_date).
+    - cutoff_date ve sonrasında COMPLETED_OR_ACCEPTED olan kayıtlarda is_bonus_eligible = true, diğerlerinde false işaretle.
+    - worked_days_since_cutoff: cutoff_date ve sonrasında çalışılan gün sayısı. gross_bonus_tl = worked_days_since_cutoff * 150.
+13. 1 Gün Önce Saat 14:00 İptal Kuralı:
+    - Her kayıt için cancel_deadline değerini shift_date tarihinden 1 gün önce saat 14:00 olarak "YYYY-MM-DD 14:00" formatında hesapla.
+    - Her CANCELED_BY_ME kaydında iptalin yazıldığı tarih-saati (action_at) cancel_deadline ile karşılaştır:
+      * action_at <= cancel_deadline ise: cancel_rule_status = "COMPLIANT_BEFORE_14", is_penalty_risk = false.
+      * action_at > cancel_deadline ise: cancel_rule_status = "LATE_AFTER_14", is_penalty_risk = true.
+      * Mesajla bildirmeden işe gidilmediyse: cancel_rule_status = "NO_SHOW", is_penalty_risk = true.
+    - Diğer durumlarda (COMPLETED_OR_ACCEPTED, CANCELED_BY_EMPLOYER, RESCHEDULED, UNANSWERED) cancel_rule_status = "NOT_APPLICABLE", is_penalty_risk = false.
+    - Duyuruda sağlık sorunu olsa dahi primin sıfırlanacağı ve +600₺ kesinti (penalty_per_no_show_tl = 600) uygulanacağı belirtildiği için, mazeret hastalık bile olsa zamanında iptal edilmediyse is_penalty_risk = true işaretle ve gerekçesini reason alanına not düş.
+    - rule_violation_count: LATE_AFTER_14 ve NO_SHOW toplamı; violation_dates: bu ihlal günlerinin YYYY-MM-DD listesi; bonus_at_risk: rule_violation_count > 0.
+14. Temiz Mesaj Kuralı (bonus_summary.clean_message_text):
+    - ASLA "Merhaba", "Çalıştığım günler aşağıdadır", toplam tutar, iptal/ceza bilgisi, emoji veya ekstra yorum yazma.
+    - Yalnızca cutoff_date ve sonrasında COMPLETED_OR_ACCEPTED olan günleri kronolojik olarak, her satırda tek bir iş günü olacak şekilde "Tarih Gün | Saat | Otel Adı" formatında üret.
         """.trimIndent()
 
         val root = buildJsonObject {
@@ -446,6 +467,21 @@ TEMEL KURALLAR:
                             put("reason", strProp())
                             put("confidence", enumProp(listOf("HIGH", "MEDIUM", "LOW")))
                             put("cancel_reason_category", strProp())
+                            put("hotel_name", strProp())
+                            put("cancel_deadline", strProp())
+                            put(
+                                "cancel_rule_status",
+                                enumProp(
+                                    listOf(
+                                        "COMPLIANT_BEFORE_14",
+                                        "LATE_AFTER_14",
+                                        "NO_SHOW",
+                                        "NOT_APPLICABLE",
+                                    )
+                                )
+                            )
+                            put("is_bonus_eligible", buildJsonObject { put("type", "BOOLEAN") })
+                            put("is_penalty_risk", buildJsonObject { put("type", "BOOLEAN") })
                         }
                         put(
                             "required",
@@ -454,17 +490,47 @@ TEMEL KURALLAR:
                                     "shift_date", "weekday", "start_time", "end_time",
                                     "hours", "assigned_at", "status", "action_at",
                                     "employer_quote", "my_reply_quote", "reason",
-                                    "confidence", "cancel_reason_category"
+                                    "confidence", "cancel_reason_category",
+                                    "hotel_name", "cancel_deadline", "cancel_rule_status",
+                                    "is_bonus_eligible", "is_penalty_risk"
                                 ).forEach { add(JsonPrimitive(it)) }
                             }
                         )
                     }
                 }
+                putJsonObject("bonus_summary") {
+                    put("type", "OBJECT")
+                    putJsonObject("properties") {
+                        put("cutoff_date", strProp())
+                        put("daily_bonus_tl", intProp())
+                        put("penalty_per_no_show_tl", intProp())
+                        put("worked_days_since_cutoff", intProp())
+                        put("gross_bonus_tl", intProp())
+                        put("rule_violation_count", intProp())
+                        putJsonObject("violation_dates") {
+                            put("type", "ARRAY")
+                            put("items", strProp())
+                        }
+                        put("bonus_at_risk", buildJsonObject { put("type", "BOOLEAN") })
+                        put("clean_message_text", strProp())
+                    }
+                    put(
+                        "required",
+                        buildJsonArray {
+                            listOf(
+                                "cutoff_date", "daily_bonus_tl", "penalty_per_no_show_tl",
+                                "worked_days_since_cutoff", "gross_bonus_tl",
+                                "rule_violation_count", "violation_dates",
+                                "bonus_at_risk", "clean_message_text"
+                            ).forEach { add(JsonPrimitive(it)) }
+                        }
+                    )
+                }
             }
             put(
                 "required",
                 buildJsonArray {
-                    listOf("summary", "milestones", "badges", "shifts").forEach { add(JsonPrimitive(it)) }
+                    listOf("summary", "milestones", "badges", "shifts", "bonus_summary").forEach { add(JsonPrimitive(it)) }
                 }
             )
         }

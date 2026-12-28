@@ -63,6 +63,36 @@ enum class ConfidenceLevel(val labelTr: String) {
 }
 
 @Serializable
+enum class CancelRuleStatus(val labelTr: String, val shortTr: String) {
+    @SerialName("COMPLIANT_BEFORE_14")
+    COMPLIANT_BEFORE_14("14:00 Öncesi (Uygun)", "Uygun"),
+
+    @SerialName("LATE_AFTER_14")
+    LATE_AFTER_14("14:00 Sonrası / Riskli", "14:00 Sonrası"),
+
+    @SerialName("NO_SHOW")
+    NO_SHOW("Haber Vermeden Gelmedi", "No-Show"),
+
+    @SerialName("NOT_APPLICABLE")
+    NOT_APPLICABLE("Geçerli Değil", "-");
+
+    companion object {
+        fun fromRaw(raw: String): CancelRuleStatus = when (raw.trim().uppercase(Locale.US)) {
+            "COMPLIANT_BEFORE_14" -> COMPLIANT_BEFORE_14
+            "LATE_AFTER_14" -> LATE_AFTER_14
+            "NO_SHOW" -> NO_SHOW
+            else -> NOT_APPLICABLE
+        }
+    }
+}
+
+enum class ExportLineFormat(val labelTr: String, val example: String) {
+    DATE_TIME_HOTEL("Tarih - Saat - Otel", "24.09.2026 Perşembe 09:00-18:00 Otel Adı"),
+    HOTEL_DATE_TIME("Otel - Tarih - Saat", "Otel Adı | 24.09.2026 | 09:00-18:00"),
+    HOTEL_DATE_ONLY("Otel - Tarih (Saatsiz)", "Otel Adı - 24.09.2026"),
+}
+
+@Serializable
 data class ParsedMessage(
     val epochMillis: Long,
     val dateIso: String,       // YYYY-MM-DD
@@ -157,6 +187,11 @@ data class ShiftItem(
     val reason: String = "",
     val confidence: String = ConfidenceLevel.MEDIUM.name,
     @SerialName("cancel_reason_category") val cancelReasonCategory: String = "Belirtilmemiş",
+    @SerialName("hotel_name") val hotelName: String = "Belirtilmemiş",
+    @SerialName("cancel_deadline") val cancelDeadline: String = "",
+    @SerialName("cancel_rule_status") val cancelRuleStatus: String = CancelRuleStatus.NOT_APPLICABLE.name,
+    @SerialName("is_bonus_eligible") val isBonusEligible: Boolean = false,
+    @SerialName("is_penalty_risk") val isPenaltyRisk: Boolean = false,
     val manualOverride: Boolean = false,
 ) {
     val statusEnum: ShiftStatus
@@ -164,7 +199,28 @@ data class ShiftItem(
 
     val confidenceEnum: ConfidenceLevel
         get() = ConfidenceLevel.fromRaw(confidence)
+
+    val cancelRuleStatusEnum: CancelRuleStatus
+        get() = CancelRuleStatus.fromRaw(cancelRuleStatus)
+
+    val hasPenaltyRiskBadge: Boolean
+        get() = isPenaltyRisk ||
+            cancelRuleStatusEnum == CancelRuleStatus.LATE_AFTER_14 ||
+            cancelRuleStatusEnum == CancelRuleStatus.NO_SHOW
 }
+
+@Serializable
+data class BonusSummary(
+    @SerialName("cutoff_date") val cutoffDate: String = "2026-09-23",
+    @SerialName("daily_bonus_tl") val dailyBonusTl: Int = 150,
+    @SerialName("penalty_per_no_show_tl") val penaltyPerNoShowTl: Int = 600,
+    @SerialName("worked_days_since_cutoff") val workedDaysSinceCutoff: Int = 0,
+    @SerialName("gross_bonus_tl") val grossBonusTl: Int = 0,
+    @SerialName("rule_violation_count") val ruleViolationCount: Int = 0,
+    @SerialName("violation_dates") val violationDates: List<String> = emptyList(),
+    @SerialName("bonus_at_risk") val bonusAtRisk: Boolean = false,
+    @SerialName("clean_message_text") val cleanMessageText: String = "",
+)
 
 @Serializable
 data class GeminiAnalysisPayload(
@@ -172,6 +228,7 @@ data class GeminiAnalysisPayload(
     val milestones: Milestones = Milestones(),
     val badges: List<BadgeItem> = emptyList(),
     val shifts: List<ShiftItem> = emptyList(),
+    @SerialName("bonus_summary") val bonusSummary: BonusSummary = BonusSummary(),
 )
 
 @Serializable
@@ -189,6 +246,7 @@ data class AnalysisReport(
     val milestones: Milestones = Milestones(),
     val badges: List<BadgeItem> = emptyList(),
     val shifts: List<ShiftItem> = emptyList(),
+    @SerialName("bonus_summary") val bonusSummary: BonusSummary = BonusSummary(),
 )
 
 data class SavedReportMeta(
@@ -207,6 +265,7 @@ enum class ReportTab(val title: String) {
     CALENDAR("Takvim"),
     CHARTS("Grafikler"),
     LOG("Kayıtlar"),
+    BONUS("Liste"),
 }
 
 sealed interface AppScreen {
@@ -466,6 +525,157 @@ object DateHelper {
             mostReliableMonth = mostReliableMonth,
             worstCancelMonth = worstCancelMonth,
             aiComment = existingAiComment,
+        )
+    }
+
+    fun fromJulianDay(jd: Long): Ymd {
+        val f = jd + 1401 + (((4 * jd + 274277) / 146097) * 3) / 4 - 38
+        val e = 4 * f + 3
+        val g = (e % 1461) / 4
+        val h = 5 * g + 2
+        val d = ((h % 153) / 5 + 1).toInt()
+        val m = (((h / 153 + 2) % 12) + 1).toInt()
+        val y = (e / 1461 - 4716 + (12 + 2 - m) / 12).toInt()
+        return Ymd(y, m, d)
+    }
+
+    fun previousDayIso(iso: String): String? {
+        val ymd = parseIso(iso) ?: return null
+        return fromJulianDay(ymd.toEpochDay() - 1).toIso()
+    }
+
+    fun computeCancelDeadline(shiftDateIso: String): String {
+        val prev = previousDayIso(shiftDateIso) ?: return ""
+        return "$prev 14:00"
+    }
+
+    fun formatIsoToDotDate(iso: String): String {
+        val ymd = parseIso(iso) ?: return iso
+        return String.format(Locale.US, "%02d.%02d.%04d", ymd.day, ymd.month, ymd.year)
+    }
+
+    private fun extractDateTimeComparable(raw: String): String? {
+        val m = Regex("(\\d{4}-\\d{2}-\\d{2})[T ](\\d{2}:\\d{2})").find(raw.trim()) ?: return null
+        return "${m.groupValues[1]} ${m.groupValues[2]}"
+    }
+
+    fun calculateHoursBetween(startHm: String, endHm: String): Double? {
+        val sm = Regex("^(\\d{1,2}):(\\d{2})$").matchEntire(startHm.trim()) ?: return null
+        val em = Regex("^(\\d{1,2}):(\\d{2})$").matchEntire(endHm.trim()) ?: return null
+        val startMin = sm.groupValues[1].toInt() * 60 + sm.groupValues[2].toInt()
+        var endMin = em.groupValues[1].toInt() * 60 + em.groupValues[2].toInt()
+        if (endMin < startMin) endMin += 24 * 60
+        return (endMin - startMin) / 60.0
+    }
+
+    fun evaluateCancelRule(shift: ShiftItem): CancelRuleStatus {
+        // Keep NO_SHOW if model or user explicitly detected no-show
+        if (shift.cancelRuleStatusEnum == CancelRuleStatus.NO_SHOW &&
+            shift.statusEnum == ShiftStatus.CANCELED_BY_ME
+        ) {
+            return CancelRuleStatus.NO_SHOW
+        }
+        if (shift.statusEnum != ShiftStatus.CANCELED_BY_ME) {
+            return CancelRuleStatus.NOT_APPLICABLE
+        }
+        val deadline = shift.cancelDeadline.ifBlank { computeCancelDeadline(shift.shiftDate) }
+        val actionComparable = extractDateTimeComparable(shift.actionAt)
+        val deadlineComparable = extractDateTimeComparable(deadline)
+        return when {
+            actionComparable != null && deadlineComparable != null -> {
+                if (actionComparable <= deadlineComparable) CancelRuleStatus.COMPLIANT_BEFORE_14
+                else CancelRuleStatus.LATE_AFTER_14
+            }
+            shift.cancelRuleStatusEnum != CancelRuleStatus.NOT_APPLICABLE -> shift.cancelRuleStatusEnum
+            else -> CancelRuleStatus.NOT_APPLICABLE
+        }
+    }
+
+    fun normalizeShiftRuleFields(shift: ShiftItem, cutoffDate: String = "2026-09-23"): ShiftItem {
+        val deadline = shift.cancelDeadline.ifBlank { computeCancelDeadline(shift.shiftDate) }
+        val resolvedRule = evaluateCancelRule(shift.copy(cancelDeadline = deadline))
+        val eligible = shift.statusEnum == ShiftStatus.COMPLETED_OR_ACCEPTED &&
+            shift.shiftDate.isNotBlank() && shift.shiftDate >= cutoffDate
+        val penaltyRisk = shift.statusEnum == ShiftStatus.CANCELED_BY_ME &&
+            (resolvedRule == CancelRuleStatus.LATE_AFTER_14 || resolvedRule == CancelRuleStatus.NO_SHOW)
+        val hotel = shift.hotelName.trim().ifBlank { "Belirtilmemiş" }
+        val weekday = shift.weekday.ifBlank { parseIso(shift.shiftDate)?.weekdayFull().orEmpty() }
+        return shift.copy(
+            weekday = weekday,
+            hotelName = hotel,
+            cancelDeadline = deadline,
+            cancelRuleStatus = resolvedRule.name,
+            isBonusEligible = eligible,
+            isPenaltyRisk = penaltyRisk,
+        )
+    }
+
+    fun buildCleanExportText(
+        shifts: List<ShiftItem>,
+        format: ExportLineFormat,
+        includeTotalFooter: Boolean = false,
+    ): String {
+        val sorted = shifts.sortedWith(compareBy({ it.shiftDate }, { it.startTime }))
+        val lines = sorted.map { shift ->
+            val dotDate = formatIsoToDotDate(shift.shiftDate)
+            val weekday = shift.weekday.ifBlank { parseIso(shift.shiftDate)?.weekdayFull().orEmpty() }
+            val timeRange = when {
+                shift.startTime.isNotBlank() && shift.endTime.isNotBlank() -> "${shift.startTime.trim()}-${shift.endTime.trim()}"
+                shift.startTime.isNotBlank() -> shift.startTime.trim()
+                shift.endTime.isNotBlank() -> shift.endTime.trim()
+                else -> "-"
+            }
+            val hotel = shift.hotelName.trim().ifBlank { "Belirtilmemiş" }
+
+            when (format) {
+                ExportLineFormat.DATE_TIME_HOTEL -> "$dotDate $weekday $timeRange $hotel".trim()
+                ExportLineFormat.HOTEL_DATE_TIME -> "$hotel | $dotDate | $timeRange"
+                ExportLineFormat.HOTEL_DATE_ONLY -> "$hotel - $dotDate"
+            }
+        }
+        return if (includeTotalFooter && lines.isNotEmpty()) {
+            (lines + "Toplam: ${lines.size} gün").joinToString("\n")
+        } else {
+            lines.joinToString("\n")
+        }
+    }
+
+    fun recomputeBonusSummary(
+        shifts: List<ShiftItem>,
+        cutoffDate: String = "2026-09-23",
+        dailyBonusTl: Int = 150,
+        penaltyPerNoShowTl: Int = 600,
+    ): BonusSummary {
+        val normalizedCutoff = cutoffDate.takeIf { parseIso(it) != null } ?: "2026-09-23"
+        val workedEligible = shifts
+            .filter { it.statusEnum == ShiftStatus.COMPLETED_OR_ACCEPTED && it.shiftDate >= normalizedCutoff }
+            .sortedWith(compareBy({ it.shiftDate }, { it.startTime }))
+
+        val violations = shifts
+            .filter {
+                it.shiftDate >= normalizedCutoff &&
+                    (it.cancelRuleStatusEnum == CancelRuleStatus.LATE_AFTER_14 ||
+                        it.cancelRuleStatusEnum == CancelRuleStatus.NO_SHOW ||
+                        it.isPenaltyRisk)
+            }
+            .sortedBy { it.shiftDate }
+
+        val workedCount = workedEligible.size
+        val violationDates = violations.map { it.shiftDate }.distinct()
+        return BonusSummary(
+            cutoffDate = normalizedCutoff,
+            dailyBonusTl = dailyBonusTl,
+            penaltyPerNoShowTl = penaltyPerNoShowTl,
+            workedDaysSinceCutoff = workedCount,
+            grossBonusTl = workedCount * dailyBonusTl,
+            ruleViolationCount = violations.size,
+            violationDates = violationDates,
+            bonusAtRisk = violations.isNotEmpty(),
+            cleanMessageText = buildCleanExportText(
+                shifts = workedEligible,
+                format = ExportLineFormat.DATE_TIME_HOTEL,
+                includeTotalFooter = false,
+            ),
         )
     }
 }

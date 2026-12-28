@@ -44,4 +44,67 @@ class WhatsAppParserTest {
         assertEquals("Pazartesi", ymd.weekdayFull())
         assertEquals("28 Ara 2026", ymd.toDisplayTr())
     }
+
+    @Test
+    fun cancelDeadlineAndRuleStatusWorkCorrectly() {
+        assertEquals("2026-09-23 14:00", DateHelper.computeCancelDeadline("2026-09-24"))
+        assertEquals("2026-09-30 14:00", DateHelper.computeCancelDeadline("2026-10-01"))
+        assertEquals("2026-08-31 14:00", DateHelper.computeCancelDeadline("2026-09-01"))
+
+        val compliant = DateHelper.normalizeShiftRuleFields(
+            ShiftItem(
+                shiftDate = "2026-09-25",
+                startTime = "09:00",
+                endTime = "18:00",
+                status = ShiftStatus.CANCELED_BY_ME.name,
+                actionAt = "2026-09-24 13:59",
+                hotelName = "Divan Otel",
+            )
+        )
+        assertEquals(CancelRuleStatus.COMPLIANT_BEFORE_14, compliant.cancelRuleStatusEnum)
+        assertEquals(false, compliant.isPenaltyRisk)
+
+        val late = DateHelper.normalizeShiftRuleFields(
+            ShiftItem(
+                shiftDate = "2026-09-25",
+                startTime = "09:00",
+                endTime = "18:00",
+                status = ShiftStatus.CANCELED_BY_ME.name,
+                actionAt = "2026-09-24 14:05",
+                hotelName = "Divan Otel",
+            )
+        )
+        assertEquals(CancelRuleStatus.LATE_AFTER_14, late.cancelRuleStatusEnum)
+        assertEquals(true, late.isPenaltyRisk)
+
+        val worked = DateHelper.normalizeShiftRuleFields(
+            ShiftItem(
+                shiftDate = "2026-09-24",
+                weekday = "Perşembe",
+                startTime = "09:00",
+                endTime = "18:00",
+                status = ShiftStatus.COMPLETED_OR_ACCEPTED.name,
+                hotelName = "Divan Otel",
+            )
+        )
+        assertEquals(true, worked.isBonusEligible)
+
+        val bonus = DateHelper.recomputeBonusSummary(listOf(worked, late, compliant), "2026-09-23")
+        assertEquals(1, bonus.workedDaysSinceCutoff)
+        assertEquals(150, bonus.grossBonusTl)
+        assertEquals(1, bonus.ruleViolationCount)
+        assertEquals(true, bonus.bonusAtRisk)
+        assertEquals(
+            "24.09.2026 Perşembe 09:00-18:00 Divan Otel",
+            DateHelper.buildCleanExportText(listOf(worked), ExportLineFormat.DATE_TIME_HOTEL, false)
+        )
+        assertEquals(
+            "Divan Otel | 24.09.2026 | 09:00-18:00",
+            DateHelper.buildCleanExportText(listOf(worked), ExportLineFormat.HOTEL_DATE_TIME, false)
+        )
+        assertEquals(
+            "Divan Otel - 24.09.2026",
+            DateHelper.buildCleanExportText(listOf(worked), ExportLineFormat.HOTEL_DATE_ONLY, false)
+        )
+    }
 }

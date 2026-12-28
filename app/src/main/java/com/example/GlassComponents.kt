@@ -152,3 +152,50 @@ fun ConfidenceBadge(
         )
     }
 }
+
+@Composable
+fun PenaltyRiskBadge(
+    ruleStatus: CancelRuleStatus,
+    modifier: Modifier = Modifier,
+) {
+    val label = when (ruleStatus) {
+        CancelRuleStatus.NO_SHOW -> "Gelmedi / Riskli"
+        else -> "14:00 Sonrası / Riskli"
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = StatusCanceledByMe.copy(alpha = 0.22f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, StatusCanceledByMe.copy(alpha = 0.7f)),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = StatusCanceledByMe,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+fun HotelTag(
+    hotelName: String,
+    modifier: Modifier = Modifier,
+) {
+    val display = hotelName.trim().ifBlank { "Belirtilmemiş" }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        color = AuroraViolet.copy(alpha = 0.18f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, AuroraViolet.copy(alpha = 0.45f)),
+    ) {
+        Text(
+            text = display,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFFDDD6FE),
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}

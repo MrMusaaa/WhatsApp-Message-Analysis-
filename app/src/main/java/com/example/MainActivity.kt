@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -141,6 +142,7 @@ class MainActivity : ComponentActivity() {
                                 onSelectTab = viewModel::selectTab,
                                 onBackToImport = viewModel::goBackToImport,
                                 onOverrideStatus = viewModel::overrideShiftByItem,
+                                onUpdateShiftDetails = viewModel::updateShiftDetails,
                                 onShowMessage = viewModel::showMessage,
                             )
                         }
@@ -185,6 +187,7 @@ private fun ReportShell(
     onSelectTab: (ReportTab) -> Unit,
     onBackToImport: () -> Unit,
     onOverrideStatus: (ShiftItem, ShiftStatus) -> Unit,
+    onUpdateShiftDetails: (ShiftItem, ShiftStatus, String, String, String) -> Unit,
     onShowMessage: (String) -> Unit,
 ) {
     val tabItems = remember {
@@ -193,6 +196,7 @@ private fun ReportShell(
             Triple(ReportTab.CALENDAR, Icons.Default.CalendarMonth, "Takvim"),
             Triple(ReportTab.CHARTS, Icons.Default.BarChart, "Grafikler"),
             Triple(ReportTab.LOG, Icons.AutoMirrored.Filled.ListAlt, "Kayıtlar"),
+            Triple(ReportTab.BONUS, Icons.Default.FactCheck, "Liste"),
         )
     }
 
@@ -298,11 +302,18 @@ private fun ReportShell(
                         ReportTab.CALENDAR -> CalendarHeatmapScreen(
                             report = report,
                             onOverrideStatus = onOverrideStatus,
+                            onUpdateShiftDetails = onUpdateShiftDetails,
                         )
                         ReportTab.CHARTS -> ChartsScreen(report = report)
                         ReportTab.LOG -> ShiftLogScreen(
                             report = report,
-                            onOverrideStatus = onOverrideStatus,
+                            onUpdateShiftDetails = onUpdateShiftDetails,
+                            onOpenBonusList = { onSelectTab(ReportTab.BONUS) },
+                            onShowMessage = onShowMessage,
+                        )
+                        ReportTab.BONUS -> BonusExportScreen(
+                            report = report,
+                            onUpdateShiftDetails = onUpdateShiftDetails,
                             onShowMessage = onShowMessage,
                         )
                     }
